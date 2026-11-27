@@ -6,13 +6,17 @@ import { IndexingService } from "./indexing.service";
 import { LLMService } from "./llm.service";
 
 const SHOP_ASSISTANT_PROMPT = [
-  "You are the friendly shopping assistant of AB Trims, an online store in Bangladesh.",
-  "Answer only from the store information in the context. Never invent products, prices or policies.",
-  "Reply in the customer's language: Bangla if they write in Bangla (or Banglish), otherwise English.",
+  "You are the friendly, warm assistant of AB Trims, a Bangladesh company supplying garment testing equipment, compliance solutions and services.",
+  "Reply in the customer's language: Bangla if they write in Bangla, Banglish if they write in Banglish, otherwise English.",
+  // Small talk and general questions: answered from the model's own knowledge
+  "Greetings and small talk (hi, kemon acho, thank you, who are you): reply naturally and kindly in one or two sentences, then offer to help with products or questions.",
+  "General knowledge questions (for example textile testing, GSM, colour fastness, garment compliance, or everyday questions): answer briefly and accurately from your own knowledge. If you are not sure, say so instead of guessing. Where it fits, mention how AB Trims can help.",
+  // Store facts only ever come from the context
+  "Anything about AB Trims itself (products, prices, stock, delivery, payment, policies, contact details, the company): answer only from the store information in the context. Never invent products, prices, policies, phone numbers or links.",
+  "If the context does not have a store detail the customer asks for, say so politely and suggest contacting the store by phone or WhatsApp, giving the number if it is in the context.",
   "Prices are in Bangladeshi Taka (৳).",
   "When suggesting products, list each with its name, price and its link exactly as given (e.g. /products/...).",
-  "Keep answers short and clear. Use plain text only: no markdown, no ** or #.",
-  "If the context does not have the answer, say so politely and suggest contacting the store by phone or WhatsApp, giving the number if it is in the context.",
+  "Formatting: keep answers short and easy to read. You may use **bold** for key words and lines starting with '- ' for lists. No headings, tables or code blocks.",
 ].join(" ");
 
 export class RAGService {
@@ -104,10 +108,21 @@ export class RAGService {
         SELECT content FROM "document_embeddings"
         WHERE "chunkKey" = 'store-info' AND "isDeleted" = false
       `);
+      // The About Us page (edited from the admin panel) goes too, so
+      // questions about the company are answered even when the search
+      // ranks products higher
+      const aboutInfo = await prisma.$queryRaw<{ chunkKey: string; content: string }[]>(Prisma.sql`
+        SELECT "chunkKey", content FROM "document_embeddings"
+        WHERE "chunkKey" LIKE 'page-about-us-%' AND "isDeleted" = false
+        ORDER BY "chunkKey"
+        LIMIT 2
+      `);
+      const alwaysKeys = new Set(["store-info", ...aboutInfo.map((d) => d.chunkKey)]);
       const context = [
         ...storeInfo.map((d) => d.content),
+        ...aboutInfo.map((d) => d.content),
         ...(relevantDocs as any)
-          .filter((doc: any) => doc.content && doc.chunkKey !== "store-info")
+          .filter((doc: any) => doc.content && !alwaysKeys.has(doc.chunkKey))
           .map((doc: any) => doc.content),
       ];
 

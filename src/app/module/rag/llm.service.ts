@@ -84,9 +84,14 @@ export class LLMService {
     systemOverride?: string,
   ) {
     try {
+      // The storefront chatbot's own instructions decide when the context
+      // applies (store facts) and when it may answer freely (small talk)
+      const contextRule = systemOverride
+        ? "Use the context above for anything about the store."
+        : "Answer based on the context above.";
       let fullPrompt =
         context.length > 0
-          ? `Context information:\n${context.join("\n\n")}\n\nQuestion: ${prompt}\n\nAnswer based on the context above.`
+          ? `Context information:\n${context.join("\n\n")}\n\nQuestion: ${prompt}\n\n${contextRule}`
           : prompt;
 
       if (asJson) {
